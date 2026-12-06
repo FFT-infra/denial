@@ -75,6 +75,11 @@ bsdtar --exclude='.PKGINFO' --exclude='.MTREE' --exclude='.BUILDINFO' \
 
 KIT_ROOT="/work/kit-stage/usr/lib/denial/plugin-build-kit"
 ln -sfn /work/kit-stage/usr/lib/denial/dart-sdk "$KIT_ROOT/flutter/bin/cache/dart-sdk"
+ln -sfn /work/kit-stage/usr/lib/denial/dart-sdk \
+  "$KIT_ROOT/engine/out/denial_linux_arm64_release/dart-sdk"
+mkdir -p "$KIT_ROOT/engine/out/denial_linux_arm64_release/gen/dart-pkg"
+ln -sfn "$KIT_ROOT/flutter/bin/cache/pkg/sky_engine" \
+  "$KIT_ROOT/engine/out/denial_linux_arm64_release/gen/dart-pkg/sky_engine"
 ln -sfn /work/kit-stage/usr/lib/denial/flutter/lib/libflutter_engine.so \
   "$KIT_ROOT/engine/out/denial_linux_arm64_release/libflutter_engine.so"
 
