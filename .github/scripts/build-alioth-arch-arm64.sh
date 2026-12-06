@@ -5,6 +5,8 @@ export LC_ALL=C
 
 echo "==> Configuring Arch Linux ARM pacman environment"
 sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf || true
+sed -i 's/^#DisableSandbox/DisableSandbox/' /etc/pacman.conf || true
+grep -qx 'DisableSandbox' /etc/pacman.conf || sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
 cat > /etc/pacman.d/mirrorlist <<'EOF'
 Server = http://fl.us.mirror.archlinuxarm.org/$arch/$repo
 Server = http://va.us.mirror.archlinuxarm.org/$arch/$repo
@@ -15,6 +17,7 @@ rm -rf /etc/pacman.d/gnupg
 pacman-key --init
 pacman-key --populate archlinuxarm
 
+pacman -Sy --noconfirm --needed archlinuxarm-keyring
 pacman -Syu --noconfirm --needed \
   base-devel git curl jq zstd rsync rustup pkgconf binutils file \
   wayland libinput seatd mesa libxkbcommon systemd-libs libdrm \
@@ -175,11 +178,13 @@ PKGDEST=/out \
 echo "==> Verifying output package contents"
 PKG_FILE="$(ls -1 /out/denial-0.6.14-1.${RUN_NUMBER}-aarch64.pkg.tar.zst)"
 echo "Built package: $PKG_FILE"
-tar --zstd -xOf "$PKG_FILE" .PKGINFO | grep -E "^(pkgname|pkgver|arch|depend = denial-flutter-engine)"
-tar --zstd -xOf "$PKG_FILE" .PKGINFO | grep -qx "depend = denial-flutter-engine-abi=3.47.5.denial3"
-tar --zstd -tf "$PKG_FILE" | grep -qx "usr/lib/denial/flutter/data/flutter_assets/AssetManifest.bin"
-tar --zstd -tf "$PKG_FILE" | grep -qx "usr/bin/deniald"
-tar --zstd -tf "$PKG_FILE" | grep -qx "usr/lib/denial/flutter/lib/libapp.so"
+PKGINFO="$(tar --zstd -xOf "$PKG_FILE" .PKGINFO)"
+PKGFILES="$(tar --zstd -tf "$PKG_FILE")"
+grep -E "^(pkgname|pkgver|arch|depend = denial-flutter-engine)" <<< "$PKGINFO"
+grep -qx "depend = denial-flutter-engine-abi=3.47.5.denial3" <<< "$PKGINFO"
+grep -qx "usr/lib/denial/flutter/data/flutter_assets/AssetManifest.bin" <<< "$PKGFILES"
+grep -qx "usr/bin/deniald" <<< "$PKGFILES"
+grep -qx "usr/lib/denial/flutter/lib/libapp.so" <<< "$PKGFILES"
 
 (
   cd /out
