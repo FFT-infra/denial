@@ -5,10 +5,14 @@ export LC_ALL=C
 
 echo "==> Configuring Arch Linux ARM pacman environment"
 sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf || true
+cat > /etc/pacman.d/mirrorlist <<'EOF'
+Server = http://fl.us.mirror.archlinuxarm.org/$arch/$repo
+Server = http://va.us.mirror.archlinuxarm.org/$arch/$repo
+Server = http://mirror.archlinuxarm.org/$arch/$repo
+EOF
 
-if [[ ! -d /etc/pacman.d/gnupg/private-keys-v1.d ]]; then
-  pacman-key --init
-fi
+rm -rf /etc/pacman.d/gnupg
+pacman-key --init
 pacman-key --populate archlinuxarm
 
 pacman -Syu --noconfirm --needed \
