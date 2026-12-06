@@ -176,6 +176,7 @@ cd /work/pkgbuild/packaging/arch
 DENIAL_PACKAGE_PAYLOAD_ROOT=/work/payload \
 DENIAL_PACKAGE_VERSION=0.6.14 \
 DENIAL_PACKAGE_RELEASE='1.${RUN_NUMBER}' \
+PKGEXT='.pkg.tar.zst' \
 PKGDEST=/out \
   makepkg -d -f --skippgpcheck --noconfirm
 "
