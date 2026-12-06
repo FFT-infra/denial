@@ -1,0 +1,115 @@
+name: Alioth Arch ARM64 package
+
+on:
+  workflow_dispatch:
+    inputs:
+      rust_profile:
+        description: Rust release profile (development=fast incremental, release=thin LTO)
+        required: false
+        default: development
+        type: choice
+        options:
+          - development
+          - release
+  push:
+    branches:
+      - alioth-ime
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alioth-arch-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build denial Arch ARM64 package
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Prepare caches and build directories
+        run: |
+          set -euo pipefail
+          install -d -m 0777 \
+            "$RUNNER_TEMP/cache/cargo/registry" \
+            "$RUNNER_TEMP/cache/cargo/git" \
+            "$RUNNER_TEMP/cache/rustup" \
+            "$RUNNER_TEMP/cache/pub" \
+            "$RUNNER_TEMP/cache/rust-target" \
+            "$RUNNER_TEMP/out" \
+            "$RUNNER_TEMP/pkgs" \
+            "$RUNNER_TEMP/work"
+
+      - name: Restore Cargo & Pub caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/cache/cargo/registry
+            ${{ runner.temp }}/cache/cargo/git
+            ${{ runner.temp }}/cache/rust-target
+            ${{ runner.temp }}/cache/pub
+          key: alioth-arch-arm64-${{ inputs.rust_profile || 'development' }}-${{ hashFiles('compositor/Cargo.lock', 'dart_shell/pubspec.yaml', '**/pubspec.yaml') }}
+          restore-keys: |
+            alioth-arch-arm64-${{ inputs.rust_profile || 'development' }}-
+            alioth-arch-arm64-
+
+      - name: Fetch official 0.6.14 ARM64 base payload & plugin kit
+        run: |
+          set -euo pipefail
+          base_url="https://packages.denialwm.org/arch/aarch64"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/pkgs/denial.pkg.tar.zst" \
+            "$base_url/denial-0.6.14-1-aarch64.pkg.tar.zst"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/pkgs/plugin-manager.pkg.tar.zst" \
+            "$base_url/denial-plugin-manager-0.6.14-1-aarch64.pkg.tar.zst"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/pkgs/flutter-engine.pkg.tar.zst" \
+            "$base_url/denial-flutter-engine-1%3A0.6.14-1-aarch64.pkg.tar.zst"
+
+      - name: Pull or bootstrap Arch Linux ARM container image
+        run: |
+          set -euo pipefail
+          if ! docker pull docker.io/menci/archlinuxarm:latest; then
+            echo "Fallback: importing official ArchLinuxARM-aarch64-latest.tar.gz"
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/archarm.tar.gz" \
+              "http://fl.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
+            gzip -dc "$RUNNER_TEMP/archarm.tar.gz" \
+              | docker import --platform linux/arm64 - docker.io/menci/archlinuxarm:latest
+            rm -f "$RUNNER_TEMP/archarm.tar.gz"
+          fi
+
+      - name: Build and package inside Arch Linux ARM container
+        env:
+          RUST_PROFILE: ${{ inputs.rust_profile || 'development' }}
+          RUN_NUMBER: ${{ github.run_number }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          chmod +x "$GITHUB_WORKSPACE/.github/scripts/build-alioth-arch-arm64.sh"
+          docker run --rm --platform linux/arm64 \
+            -e RUST_PROFILE \
+            -e RUN_NUMBER \
+            -e COMMIT_SHA \
+            -v "$GITHUB_WORKSPACE:/src" \
+            -v "$RUNNER_TEMP/pkgs:/pkgs:ro" \
+            -v "$RUNNER_TEMP/cache:/cache" \
+            -v "$RUNNER_TEMP/work:/work" \
+            -v "$RUNNER_TEMP/out:/out" \
+            docker.io/menci/archlinuxarm:latest \
+            bash /src/.github/scripts/build-alioth-arch-arm64.sh
+
+      - name: Upload Arch ARM64 package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: denial-alioth-aarch64-${{ github.sha }}
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 14
