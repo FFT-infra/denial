@@ -28,6 +28,7 @@ const OBJECT_PATH: &str = "/org/kde/impanel";
 const IMPANEL_IFACE: &str = "org.kde.impanel";
 const IMPANEL2_IFACE: &str = "org.kde.impanel2";
 const FCITX_IM_IFACE: &str = "org.kde.kimpanel.inputmethod";
+const FCITX_DBUS_NAME: &str = "org.fcitx.Fcitx5";
 
 const MAX_COMMAND_QUEUE: usize = 64;
 const MAX_COMMAND_BYTES: usize = 512;
@@ -51,6 +52,7 @@ pub(super) struct Snapshot {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Command {
     Read,
+    SetActive { active: bool },
     Select { index: i32 },
     PageUp,
     PageDown,
@@ -60,7 +62,7 @@ impl Command {
     fn valid(&self) -> bool {
         match self {
             Self::Select { index } => *index >= 0 && *index < i32::try_from(MAX_CANDIDATES).unwrap_or(64),
-            Self::Read | Self::PageUp | Self::PageDown => true,
+            Self::Read | Self::SetActive { .. } | Self::PageUp | Self::PageDown => true,
         }
     }
 }
@@ -294,6 +296,7 @@ impl ImpanelV2 {
 
 enum WorkerCommand {
     SetPanelActive(bool),
+    Reannounce,
     Select(i32),
     PageUp,
     PageDown,
@@ -337,6 +340,19 @@ impl KimpanelService {
             })
         {
             warn!(%error, "could not start kimpanel signal listener");
+        }
+
+        let watcher_shared = Arc::clone(&shared);
+        let watcher_tx = commands_tx.clone();
+        if let Err(error) = thread::Builder::new()
+            .name("denial-kimpanel-im".to_owned())
+            .spawn(move || {
+                if let Err(error) = watch_fcitx_owner(&watcher_shared, &watcher_tx) {
+                    debug!(%error, "kimpanel owner watcher ended");
+                }
+            })
+        {
+            warn!(%error, "could not start kimpanel owner watcher");
         }
 
         Ok((
@@ -430,25 +446,18 @@ fn run_worker(
                         Ok(_) => {
                             owns_name = true;
                             info!(service = SERVICE_NAME, "claimed kimpanel service name");
-                            let _ = connection.emit_signal(
-                                None::<&str>,
-                                OBJECT_PATH,
-                                IMPANEL_IFACE,
-                                "PanelCreated",
-                                &(),
-                            );
-                            let _ = connection.emit_signal(
-                                None::<&str>,
-                                OBJECT_PATH,
-                                IMPANEL2_IFACE,
-                                "PanelCreated2",
-                                &(),
-                            );
+                            emit_panel_created(&connection);
                         }
                         Err(error) => {
                             warn!(%error, "could not claim org.kde.impanel on the session bus");
                         }
                     }
+                }
+            }
+            Ok(WorkerCommand::Reannounce) => {
+                if owns_name && shared.is_panel_active() {
+                    emit_panel_created(&connection);
+                    debug!("re-announced kimpanel to fcitx5");
                 }
             }
             Ok(WorkerCommand::SetPanelActive(false)) => {
@@ -527,6 +536,45 @@ fn run_worker(
             }
         }
     }
+}
+
+fn emit_panel_created(connection: &Connection) {
+    let _ = connection.emit_signal(None::<&str>, OBJECT_PATH, IMPANEL_IFACE, "PanelCreated", &());
+    let _ = connection.emit_signal(
+        None::<&str>,
+        OBJECT_PATH,
+        IMPANEL2_IFACE,
+        "PanelCreated2",
+        &(),
+    );
+}
+
+fn watch_fcitx_owner(
+    shared: &SharedState,
+    commands: &SyncSender<WorkerCommand>,
+) -> zbus::Result<()> {
+    let bus = Connection::session()?;
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.DBus")?
+        .member("NameOwnerChanged")?
+        .arg(0, FCITX_DBUS_NAME)?
+        .build();
+    for message in zbus::blocking::MessageIterator::for_match_rule(rule, &bus, None)? {
+        if shared.stopping.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let message = message?;
+        if let Ok((name, _old_owner, new_owner)) =
+            message.body().deserialize::<(String, String, String)>()
+            && name == FCITX_DBUS_NAME
+            && !new_owner.is_empty()
+            && shared.is_panel_active()
+        {
+            let _ = commands.try_send(WorkerCommand::Reannounce);
+        }
+    }
+    Ok(())
 }
 
 fn listen_fcitx_signals(shared: &SharedState) -> zbus::Result<()> {

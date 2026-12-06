@@ -126,6 +126,7 @@ class ShellOskPanel extends StatefulWidget {
     this.kimpanelStates,
     this.initialKimpanelState = const DenialKimpanelState(),
     this.onKimpanelRead,
+    this.onKimpanelActiveChanged,
     this.onSelectCandidate,
     this.onPageCandidates,
     this.shortcuts = false,
@@ -154,6 +155,7 @@ class ShellOskPanel extends StatefulWidget {
   final Stream<DenialKimpanelState>? kimpanelStates;
   final DenialKimpanelState initialKimpanelState;
   final VoidCallback? onKimpanelRead;
+  final ValueChanged<bool>? onKimpanelActiveChanged;
   final ValueChanged<int>? onSelectCandidate;
   final ValueChanged<bool>? onPageCandidates;
 
@@ -257,6 +259,7 @@ class _ShellOskPanelState extends State<ShellOskPanel> {
   late final _kimpanel = ValueNotifier<DenialKimpanelState>(
     widget.initialKimpanelState,
   );
+  bool? _reportedKimpanelActive;
   int _predictionSerial = 0;
 
   /// The word last asked about, and its answer once it came.
@@ -316,10 +319,17 @@ class _ShellOskPanelState extends State<ShellOskPanel> {
     );
   }
 
+  void _reportKimpanelActive(bool active) {
+    if (_reportedKimpanelActive == active) return;
+    _reportedKimpanelActive = active;
+    widget.onKimpanelActiveChanged?.call(active);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final visible = TickerMode.valuesOf(context).enabled;
+    _reportKimpanelActive(visible);
     if (visible == _visible) return;
     _visible = visible;
     // The mobile sheet is retained while hidden: each showing starts fresh.
@@ -332,6 +342,7 @@ class _ShellOskPanelState extends State<ShellOskPanel> {
 
   @override
   void dispose() {
+    _reportKimpanelActive(false);
     unawaited(_inputSubscription?.cancel());
     unawaited(_predictionSubscription?.cancel());
     unawaited(_kimpanelSubscription?.cancel());

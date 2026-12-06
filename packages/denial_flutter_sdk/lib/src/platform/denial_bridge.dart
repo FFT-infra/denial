@@ -549,6 +549,8 @@ class DenialBridge {
 
   void readKimpanelState() => _kimpanel.read();
 
+  void setKimpanelActive(bool active) => _kimpanel.setActive(active);
+
   void selectInputMethodCandidate(int index) =>
       _kimpanel.selectCandidate(index);
 

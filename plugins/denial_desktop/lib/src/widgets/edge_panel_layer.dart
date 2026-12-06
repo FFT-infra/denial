@@ -701,6 +701,7 @@ class _EdgePanelContent extends ConsumerWidget {
               kimpanelStates: bridge.kimpanelStates,
               initialKimpanelState: bridge.latestKimpanelState,
               onKimpanelRead: bridge.readKimpanelState,
+              onKimpanelActiveChanged: bridge.setKimpanelActive,
               onSelectCandidate: bridge.selectInputMethodCandidate,
               onPageCandidates: (next) =>
                   bridge.pageInputMethodCandidates(next: next),

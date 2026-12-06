@@ -228,6 +228,8 @@ pub(super) struct RuntimeState {
     #[cfg(feature = "flutter")]
     pub(super) last_kimpanel_active: bool,
     #[cfg(feature = "flutter")]
+    pub(super) kimpanel_shell_visible: bool,
+    #[cfg(feature = "flutter")]
     pub(super) lid: lid_switch::LidSwitch,
     #[cfg(feature = "flutter")]
     pub(super) output_control_dirty: bool,

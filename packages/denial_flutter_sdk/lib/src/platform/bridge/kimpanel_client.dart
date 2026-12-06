@@ -77,6 +77,9 @@ final class BridgeKimpanelClient {
 
   void read() => _send(<String, Object?>{'kind': 'read'});
 
+  void setActive(bool active) =>
+      _send(<String, Object?>{'kind': 'set_active', 'active': active});
+
   void selectCandidate(int index) =>
       _send(<String, Object?>{'kind': 'select', 'index': index});
 
