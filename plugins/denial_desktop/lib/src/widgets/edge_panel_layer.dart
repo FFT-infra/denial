@@ -698,6 +698,12 @@ class _EdgePanelContent extends ConsumerWidget {
                 touchY: word.touchY,
                 manualCapital: word.manualCapital,
               ),
+              kimpanelStates: bridge.kimpanelStates,
+              initialKimpanelState: bridge.latestKimpanelState,
+              onKimpanelRead: bridge.readKimpanelState,
+              onSelectCandidate: bridge.selectInputMethodCandidate,
+              onPageCandidates: (next) =>
+                  bridge.pageInputMethodCandidates(next: next),
             ),
           ),
         ),

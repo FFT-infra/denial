@@ -191,4 +191,28 @@ class ReferenceShellMetrics {
       statusDragHeight.clamp(0.0, viewSize.height),
     );
   }
+
+  static Rect? popupSurfaceRect(
+    Rect? geometry,
+    Size viewSize, {
+    required double bottomLimit,
+  }) {
+    if (geometry == null ||
+        geometry.isEmpty ||
+        viewSize.width <= 0.0 ||
+        viewSize.height <= 0.0) {
+      return null;
+    }
+    final maxBottom = bottomLimit.clamp(0.0, viewSize.height).toDouble();
+    final width = geometry.width.clamp(0.0, viewSize.width).toDouble();
+    final height = geometry.height.clamp(0.0, maxBottom).toDouble();
+    if (width <= 0.0 || height <= 0.0) {
+      return null;
+    }
+    final maxLeft = (viewSize.width - width).clamp(0.0, viewSize.width).toDouble();
+    final maxTop = (maxBottom - height).clamp(0.0, maxBottom).toDouble();
+    final left = geometry.left.clamp(0.0, maxLeft).toDouble();
+    final top = geometry.top.clamp(0.0, maxTop).toDouble();
+    return Rect.fromLTWH(left, top, width, height);
+  }
 }

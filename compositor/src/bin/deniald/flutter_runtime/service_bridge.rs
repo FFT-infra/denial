@@ -719,6 +719,25 @@ impl FlutterRuntime {
         )?;
         Ok(())
     }
+
+    pub(crate) fn clear_published_kimpanel(&mut self) {
+        self.published_kimpanel_state = None;
+    }
+
+    pub(crate) fn publish_kimpanel(
+        &mut self,
+        snapshot: &crate::kimpanel::Snapshot,
+    ) -> Result<(), Box<dyn Error>> {
+        if self.published_kimpanel_state.as_ref() == Some(snapshot) {
+            return Ok(());
+        }
+        self.host().engine().send_platform_message(
+            crate::kimpanel::STATE_CHANNEL,
+            &serde_json::to_vec(snapshot)?,
+        )?;
+        self.published_kimpanel_state = Some(snapshot.clone());
+        Ok(())
+    }
 }
 
 fn push_audio_count(packet: &mut Vec<u8>, count: usize) -> Result<(), Box<dyn Error>> {

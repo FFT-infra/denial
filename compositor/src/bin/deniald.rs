@@ -73,6 +73,9 @@ use denial_system_controls::idle_policy;
 #[path = "deniald/input_deck.rs"]
 mod input_deck;
 use denial_window_layout::keyboard_resize;
+#[cfg(feature = "flutter")]
+#[path = "deniald/kimpanel.rs"]
+mod kimpanel;
 #[path = "deniald/kms_pipeline.rs"]
 mod kms_pipeline;
 use denial_kms::kms_render;

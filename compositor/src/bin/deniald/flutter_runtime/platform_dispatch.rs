@@ -87,6 +87,11 @@ impl FlutterRuntime {
             self.host().respond(&mut message, &[])?;
             return Ok(());
         }
+        if message.channel == crate::kimpanel::CONTROL_CHANNEL {
+            crate::kimpanel::enqueue(&mut self.kimpanel_commands, &message.data);
+            self.host().respond(&mut message, &[])?;
+            return Ok(());
+        }
         if message.channel == "denial/animation" {
             crate::cpu_scheduling::note_animation(message.data.first() == Some(&1));
             self.host().respond(&mut message, &[])?;

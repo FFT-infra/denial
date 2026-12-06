@@ -4,6 +4,7 @@
 library;
 
 export 'src/platform/bridge/input_deck_client.dart' show InputDeckSnapshot;
+export 'src/platform/bridge/kimpanel_client.dart' show DenialKimpanelState;
 
 export 'src/platform/authentication_protocol.dart'
     show AuthenticationPromptStyle;

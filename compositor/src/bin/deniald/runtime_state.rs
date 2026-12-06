@@ -222,6 +222,12 @@ pub(super) struct RuntimeState {
     #[cfg(feature = "flutter")]
     pub(super) pending_text_prediction: Option<wire::TextPrediction>,
     #[cfg(feature = "flutter")]
+    pub(super) kimpanel: Option<kimpanel::KimpanelService>,
+    #[cfg(feature = "flutter")]
+    pub(super) pending_kimpanel: Option<kimpanel::Snapshot>,
+    #[cfg(feature = "flutter")]
+    pub(super) last_kimpanel_active: bool,
+    #[cfg(feature = "flutter")]
     pub(super) lid: lid_switch::LidSwitch,
     #[cfg(feature = "flutter")]
     pub(super) output_control_dirty: bool,

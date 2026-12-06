@@ -121,3 +121,24 @@ pub(super) fn start_text_prediction(
         }
     }
 }
+
+pub(super) fn start_kimpanel(
+    event_loop: &mut EventLoop<'_, RuntimeState>,
+) -> Result<Option<kimpanel::KimpanelService>, Box<dyn Error>> {
+    match kimpanel::KimpanelService::start() {
+        Ok((service, source)) => {
+            event_loop
+                .handle()
+                .insert_source(source, |event, _, state: &mut RuntimeState| {
+                    if let ChannelEvent::Msg(snapshot) = event {
+                        state.pending_kimpanel = Some(snapshot);
+                    }
+                })?;
+            Ok(Some(service))
+        }
+        Err(error) => {
+            warn!(%error, "could not start the kimpanel D-Bus bridge");
+            Ok(None)
+        }
+    }
+}

@@ -428,6 +428,49 @@ pub(super) fn synchronize_shell_keyboard(
     }
     wayland_frontend::synchronize_input_deck(runtime, events)?;
     publish_software_keyboard_state(runtime, events)?;
+    let kimpanel_active =
+        !events.secure_session_locked() && events.frontend().software_keyboard_state().input_panel_visible;
+    if kimpanel_active != events.last_kimpanel_active {
+        events.last_kimpanel_active = kimpanel_active;
+        if let Some(kimpanel) = events.kimpanel.as_ref() {
+            kimpanel.set_panel_active(kimpanel_active);
+        }
+    }
+    let kimpanel_commands = std::mem::take(&mut runtime.kimpanel_commands);
+    for command in kimpanel_commands {
+        match command {
+            kimpanel::Command::Read => {
+                runtime.clear_published_kimpanel();
+                if let Some(kimpanel) = events.kimpanel.as_ref() {
+                    kimpanel.request_snapshot();
+                }
+            }
+            kimpanel::Command::Select { index } => {
+                if !events.secure_session_locked()
+                    && let Some(kimpanel) = events.kimpanel.as_ref()
+                {
+                    kimpanel.select_candidate(index);
+                }
+            }
+            kimpanel::Command::PageUp => {
+                if !events.secure_session_locked()
+                    && let Some(kimpanel) = events.kimpanel.as_ref()
+                {
+                    kimpanel.page_up();
+                }
+            }
+            kimpanel::Command::PageDown => {
+                if !events.secure_session_locked()
+                    && let Some(kimpanel) = events.kimpanel.as_ref()
+                {
+                    kimpanel.page_down();
+                }
+            }
+        }
+    }
+    if let Some(snapshot) = events.pending_kimpanel.take() {
+        runtime.publish_kimpanel(&snapshot)?;
+    }
     if let Some(request) = runtime.take_text_prediction_request()
         && !events.secure_session_locked()
         && let Some(service) = events.text_prediction.as_ref()

@@ -161,7 +161,7 @@ class ReferenceInputLayoutCoordinator {
     // Over a full-screen app the status strip lets touches through and
     // claims only a pull down from the top edge.
     final statusEdge = state.statusBarHidden;
-    final shellRegions = <Rect>[
+    var shellRegions = <Rect>[
       if (shellOwnsCanvas)
         canvas
       else if (edgePanelActive) ...[
@@ -183,6 +183,38 @@ class ReferenceInputLayoutCoordinator {
           region.shift(-_sceneOrigin).intersect(canvas),
     ];
 
+    final popupsAllowed =
+        !state.overviewVisible &&
+        !appsMoving &&
+        !state.launchTransitionActive &&
+        !quickSettingsActive &&
+        !interactions.capturesFullScene;
+    final popupRegions = <InputWindowRegion>[];
+    if (popupsAllowed) {
+      for (var index = 0; index < state.positionedPopupSurfaces.length; index++) {
+        final popup = state.positionedPopupSurfaces[index];
+        final rect = ReferenceShellMetrics.popupSurfaceRect(
+          popup.geometry,
+          viewSize,
+          bottomLimit: inputBottom,
+        );
+        if (rect == null || rect.isEmpty) {
+          continue;
+        }
+        shellRegions = _subtractRectFromAll(shellRegions, rect);
+        popupRegions.add(
+          InputWindowRegion(
+            window: popup,
+            surfaceId: popup.objectId,
+            rect: rect,
+            sourceRect: popup.contentCoordinateRect,
+            z: 1000000000 + index,
+            geometryLocked: true,
+          ),
+        );
+      }
+    }
+
     // Back swipes and full-screen pull-downs start over the app and are handed
     // to the shell's strips once they move inward. Elsewhere the shell owns
     // the whole canvas.
@@ -197,15 +229,17 @@ class ReferenceInputLayoutCoordinator {
               ),
           ];
 
-    final inputRegions = inputWindow == null
-        ? const <InputWindowRegion>[]
-        : _inputRegionsForWindow(
-            window: inputWindow,
-            viewSize: viewSize,
-            contentOffset: contentOffset,
-            inputBottom: inputBottom,
-            topInset: topInset,
-          );
+    final inputRegions = <InputWindowRegion>[
+      ...popupRegions,
+      if (inputWindow != null)
+        ..._inputRegionsForWindow(
+          window: inputWindow,
+          viewSize: viewSize,
+          contentOffset: contentOffset,
+          inputBottom: inputBottom,
+          topInset: topInset,
+        ),
+    ];
 
     _publishInputLayout(
       viewSize: viewSize,
@@ -367,5 +401,31 @@ class ReferenceInputLayoutCoordinator {
     }
     _inputLayoutEpoch = snapshot.epoch;
     _lastInputLayoutSnapshot = snapshot;
+  }
+
+  static List<Rect> _subtractRectFromAll(List<Rect> regions, Rect cut) {
+    final result = <Rect>[];
+    void add(Rect rect) {
+      if (rect.width > 0.0 && rect.height > 0.0) {
+        result.add(rect);
+      }
+    }
+
+    for (final source in regions) {
+      final overlap = source.intersect(cut);
+      if (overlap.isEmpty) {
+        result.add(source);
+        continue;
+      }
+      add(Rect.fromLTRB(source.left, source.top, source.right, overlap.top));
+      add(
+        Rect.fromLTRB(source.left, overlap.bottom, source.right, source.bottom),
+      );
+      add(Rect.fromLTRB(source.left, overlap.top, overlap.left, overlap.bottom));
+      add(
+        Rect.fromLTRB(overlap.right, overlap.top, source.right, overlap.bottom),
+      );
+    }
+    return result;
   }
 }

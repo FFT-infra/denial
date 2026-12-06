@@ -29,8 +29,10 @@ import 'bridge/displays_client.dart';
 import 'bridge/events_client.dart';
 import 'bridge/input_client.dart';
 import 'bridge/input_deck_client.dart';
+import 'bridge/kimpanel_client.dart';
 import 'bridge/shell_drop_client.dart';
 export 'bridge/input_deck_client.dart' show InputDeckSnapshot;
+export 'bridge/kimpanel_client.dart' show DenialKimpanelState;
 import 'bridge/platform_transport.dart';
 import 'bridge/session_client.dart';
 import 'bridge/settings_document_client.dart';
@@ -69,6 +71,7 @@ class DenialBridge {
     _displays = BridgeDisplaysClient(_context);
     _input = BridgeInputClient(_context);
     _inputDeck = BridgeInputDeckClient(_context);
+    _kimpanel = BridgeKimpanelClient(_context);
     shellDrops = BridgeShellDropClient(_context);
     _brightness = BridgeBrightnessClient(_context);
     _audio = BridgeAudioClient(_context);
@@ -84,6 +87,7 @@ class DenialBridge {
 
     platform.bind({
       'denial/input_deck_state': _inputDeck.handleState,
+      BridgeKimpanelClient.stateChannel: _kimpanel.handleState,
       'denial/shell_drop_events': shellDrops.handleEvent,
       wire.denialWireToFlutterChannel: _events.handleMessage,
       'denial/call_volume_state': _audio.handleCallVolume,
@@ -108,6 +112,7 @@ class DenialBridge {
   late final BridgeDisplaysClient _displays;
   late final BridgeInputClient _input;
   late final BridgeInputDeckClient _inputDeck;
+  late final BridgeKimpanelClient _kimpanel;
   late final BridgeShellDropClient shellDrops;
   late final BridgeBrightnessClient _brightness;
   late final BridgeAudioClient _audio;
@@ -538,6 +543,18 @@ class DenialBridge {
 
   void releaseKeyboardKey(String key) => _input.releaseKeyboardKey(key);
 
+  Stream<DenialKimpanelState> get kimpanelStates => _kimpanel.states;
+
+  DenialKimpanelState get latestKimpanelState => _kimpanel.latest;
+
+  void readKimpanelState() => _kimpanel.read();
+
+  void selectInputMethodCandidate(int index) =>
+      _kimpanel.selectCandidate(index);
+
+  void pageInputMethodCandidates({required bool next}) =>
+      next ? _kimpanel.pageDown() : _kimpanel.pageUp();
+
   bool requestBrightness({required int monitorId, required String connector}) =>
       _brightness.requestBrightness(monitorId: monitorId, connector: connector);
 
@@ -775,6 +792,7 @@ class DenialBridge {
     if (_context.platform.isDisposed) return;
     releaseInputDeck();
     _inputDeck.dispose();
+    _kimpanel.dispose();
     shellDrops.dispose();
     _context.platform.dispose();
     _settingsDocument.dispose();

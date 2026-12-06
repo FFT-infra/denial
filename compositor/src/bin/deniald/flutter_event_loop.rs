@@ -1015,6 +1015,7 @@ pub(super) fn run_flutter_event_loop(
     }
     let sensors = services::start_sensors(event_loop)?;
     events.text_prediction = services::start_text_prediction(event_loop)?;
+    events.kimpanel = services::start_kimpanel(event_loop)?;
     let (volition_wake, volition_wake_source) = make_ping()?;
     // Queued Volition records are acknowledged at the top of each iteration.
     event_loop

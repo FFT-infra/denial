@@ -62,6 +62,9 @@ class _InputLayoutPublisherState extends ConsumerState<InputLayoutPublisher> {
           oskShortcuts: state.oskShortcuts,
           lockLayerVisible: state.lockLayerVisible,
           systemOverlay: state.systemOverlay,
+          popupSnapshot: state.positionedPopupSurfaces.isEmpty
+              ? 0
+              : state.windowSnapshotSequence,
         ),
       ),
     );

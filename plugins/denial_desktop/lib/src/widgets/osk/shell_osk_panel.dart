@@ -123,6 +123,11 @@ class ShellOskPanel extends StatefulWidget {
     this.textInputStates,
     this.predictions,
     this.onPredict,
+    this.kimpanelStates,
+    this.initialKimpanelState = const DenialKimpanelState(),
+    this.onKimpanelRead,
+    this.onSelectCandidate,
+    this.onPageCandidates,
     this.shortcuts = false,
     this.onShortcutsChanged,
   });
@@ -144,6 +149,13 @@ class ShellOskPanel extends StatefulWidget {
   /// Answers to [onPredict]. Without them the panel has no strip.
   final Stream<DenialTextPrediction>? predictions;
   final ValueChanged<ShellOskWordRequest>? onPredict;
+
+  /// External input method candidate state from kimpanel (`org.kde.impanel`).
+  final Stream<DenialKimpanelState>? kimpanelStates;
+  final DenialKimpanelState initialKimpanelState;
+  final VoidCallback? onKimpanelRead;
+  final ValueChanged<int>? onSelectCandidate;
+  final ValueChanged<bool>? onPageCandidates;
 
   /// A portrait panel shows its row of shortcut keys.
   final bool shortcuts;
@@ -241,6 +253,10 @@ class _ShellOskPanelState extends State<ShellOskPanel> {
 
   StreamSubscription<DenialTextPrediction>? _predictionSubscription;
   final _strip = ValueNotifier<List<String>>(const []);
+  StreamSubscription<DenialKimpanelState>? _kimpanelSubscription;
+  late final _kimpanel = ValueNotifier<DenialKimpanelState>(
+    widget.initialKimpanelState,
+  );
   int _predictionSerial = 0;
 
   /// The word last asked about, and its answer once it came.
@@ -259,6 +275,7 @@ class _ShellOskPanelState extends State<ShellOskPanel> {
     super.initState();
     _inputSubscription = widget.textInputStates?.listen(_handleInput);
     _listenPredictions();
+    _listenKimpanel();
   }
 
   @override
@@ -272,6 +289,17 @@ class _ShellOskPanelState extends State<ShellOskPanel> {
       unawaited(_predictionSubscription?.cancel());
       _listenPredictions();
     }
+    if (oldWidget.kimpanelStates != widget.kimpanelStates) {
+      unawaited(_kimpanelSubscription?.cancel());
+      _listenKimpanel();
+    }
+  }
+
+  void _listenKimpanel() {
+    _kimpanelSubscription = widget.kimpanelStates?.listen((state) {
+      _kimpanel.value = state;
+    });
+    widget.onKimpanelRead?.call();
   }
 
   void _listenPredictions() {
@@ -297,17 +325,22 @@ class _ShellOskPanelState extends State<ShellOskPanel> {
     // The mobile sheet is retained while hidden: each showing starts fresh.
     _releaseAll();
     _beginEditor();
+    if (visible) {
+      widget.onKimpanelRead?.call();
+    }
   }
 
   @override
   void dispose() {
     unawaited(_inputSubscription?.cancel());
     unawaited(_predictionSubscription?.cancel());
+    unawaited(_kimpanelSubscription?.cancel());
     _releaseAll();
     _recognizer.dispose();
     _pressed.dispose();
     _popup.dispose();
     _strip.dispose();
+    _kimpanel.dispose();
     super.dispose();
   }
 
@@ -1077,14 +1110,34 @@ class _ShellOskPanelState extends State<ShellOskPanel> {
           children: [
             SizedBox(
               height: stripHeight,
-              child: ValueListenableBuilder<List<String>>(
-                valueListenable: suggestions,
-                builder: (context, words, _) => _SuggestionStrip(
-                  words: words,
-                  onSelected: _pickSuggestion,
-                  shortcuts: atSides ? null : widget.shortcuts,
-                  onShortcuts: _toggleShortcuts,
-                ),
+              child: ValueListenableBuilder<DenialKimpanelState>(
+                valueListenable: _kimpanel,
+                builder: (context, kimpanel, _) {
+                  if (kimpanel.hasContent) {
+                    return _KimpanelCandidateStrip(
+                      state: kimpanel,
+                      onSelected: (index) {
+                        widget.onKeyDown?.call();
+                        widget.onSelectCandidate?.call(index);
+                      },
+                      onPage: (next) {
+                        widget.onKeyDown?.call();
+                        widget.onPageCandidates?.call(next);
+                      },
+                      shortcuts: atSides ? null : widget.shortcuts,
+                      onShortcuts: _toggleShortcuts,
+                    );
+                  }
+                  return ValueListenableBuilder<List<String>>(
+                    valueListenable: suggestions,
+                    builder: (context, words, _) => _SuggestionStrip(
+                      words: words,
+                      onSelected: _pickSuggestion,
+                      shortcuts: atSides ? null : widget.shortcuts,
+                      onShortcuts: _toggleShortcuts,
+                    ),
+                  );
+                },
               ),
             ),
             keys,
@@ -1711,6 +1764,164 @@ class _SuggestionStrip extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
+            ),
+          ),
+        ],
+        if (shortcuts != null)
+          _ShortcutsToggle(
+            width: _toggleWidth,
+            shown: shortcuts,
+            onTap: onShortcuts,
+          ),
+      ],
+    );
+  }
+}
+
+class _KimpanelCandidateStrip extends StatelessWidget {
+  const _KimpanelCandidateStrip({
+    required this.state,
+    required this.onSelected,
+    required this.onPage,
+    required this.shortcuts,
+    required this.onShortcuts,
+  });
+
+  final DenialKimpanelState state;
+  final ValueChanged<int> onSelected;
+  final ValueChanged<bool> onPage;
+  final bool? shortcuts;
+  final VoidCallback onShortcuts;
+
+  static const double _toggleWidth = 56;
+  static const double _pageWidth = 34;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.shellColors;
+    final accent = context.shellTheme.accentPalette;
+    final composing = state.composingText;
+    final candidates = state.candidates;
+    final activeIndex = state.cursor >= 0 && state.cursor < candidates.length
+        ? state.cursor
+        : 0;
+    final shortcuts = this.shortcuts;
+
+    return Row(
+      children: [
+        if (composing.isNotEmpty)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 112),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 10, right: 4),
+              child: Container(
+                height: 34,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHigh,
+                  borderRadius: context.shellTheme.borderRadius(9),
+                ),
+                child: Text(
+                  composing,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: ShellText.cardTitle.copyWith(
+                    color: colors.textSecondary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                    height: 1.1,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        Expanded(
+          child: candidates.isEmpty
+              ? const SizedBox.shrink()
+              : ListView.builder(
+                  key: ValueKey<String>(
+                    '$composing:${candidates.isEmpty ? '' : candidates.first}:${candidates.length}',
+                  ),
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  itemCount: candidates.length,
+                  itemBuilder: (context, index) {
+                    final text = candidates[index];
+                    final active = index == activeIndex;
+                    return Semantics(
+                      button: true,
+                      label: text,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onSelected(index),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 3,
+                            vertical: 8,
+                          ),
+                          child: Container(
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                            ),
+                            decoration: active
+                                ? BoxDecoration(
+                                    color: accent.container,
+                                    borderRadius: context.shellTheme
+                                        .borderRadius(10),
+                                  )
+                                : null,
+                            child: Text(
+                              text,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: ShellText.cardTitle.copyWith(
+                                color: active
+                                    ? accent.onContainer
+                                    : colors.panelText,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w400,
+                                height: 1.0,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        if (state.hasPrev || state.hasNext) ...[
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: state.hasPrev ? () => onPage(false) : null,
+            child: SizedBox(
+              width: _pageWidth,
+              height: double.infinity,
+              child: Icon(
+                Icons.chevron_left_rounded,
+                size: 24,
+                color: state.hasPrev
+                    ? colors.panelText
+                    : colors.textSecondary.withValues(alpha: 0.35),
+              ),
+            ),
+          ),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: state.hasNext ? () => onPage(true) : null,
+            child: SizedBox(
+              width: _pageWidth,
+              height: double.infinity,
+              child: Icon(
+                Icons.chevron_right_rounded,
+                size: 24,
+                color: state.hasNext
+                    ? colors.panelText
+                    : colors.textSecondary.withValues(alpha: 0.35),
               ),
             ),
           ),

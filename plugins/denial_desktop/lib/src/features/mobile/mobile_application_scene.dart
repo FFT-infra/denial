@@ -1,4 +1,5 @@
 import 'package:denial_desktop/src/state/reference_shell_controller.dart';
+import 'package:denial_desktop/src/state/reference_shell_metrics.dart';
 import 'package:denial_desktop/src/state/reference_shell_state.dart';
 import 'package:denial_desktop/src/state/reference_shell_presentation.dart';
 
@@ -111,47 +112,116 @@ class _MobileApplicationSceneState
     );
     return ColoredBox(
       color: context.shellColors.background,
-      child: MobileKeyboardViewport(
-        appScene: true,
-        child: ValueListenableBuilder<FrostedBackdrop?>(
-          valueListenable: _wallpaperGlass,
-          // Layers that move windows add their motion below. With real glass
-          // translucent apps filter the live scene, a moving wallpaper too,
-          // instead of drawing the frost taken once.
-          builder: (context, backdrop, scene) => WindowBackdropCache(
-            backdrop: realGlass ? null : backdrop,
-            motion: const AlwaysStoppedAnimation<double>(0),
-            child: scene!,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          MobileKeyboardViewport(
+            appScene: true,
+            child: ValueListenableBuilder<FrostedBackdrop?>(
+              valueListenable: _wallpaperGlass,
+              // Layers that move windows add their motion below. With real glass
+              // translucent apps filter the live scene, a moving wallpaper too,
+              // instead of drawing the frost taken once.
+              builder: (context, backdrop, scene) => WindowBackdropCache(
+                backdrop: realGlass ? null : backdrop,
+                motion: const AlwaysStoppedAnimation<double>(0),
+                child: scene!,
+              ),
+              child: Stack(
+                key: _wallpaperGlass.frame,
+                fit: StackFit.expand,
+                children: [
+                  _MobileSceneWallpaper(
+                    overviewPresentationActive: _overviewPresentationActive,
+                    onPainted: _wallpaperGlass.painted,
+                  ),
+                  RepaintBoundary(
+                    child: MobileLauncherLayer(
+                      contentOpacity: _homeContentOpacity,
+                      overviewPresentationActive: _overviewPresentationActive,
+                    ),
+                  ),
+                  const MobilePrimaryWindowLayer(),
+                  MobileAppDeckLayer(
+                    backdrop: _wallpaperGlass,
+                    onPresentationChanged: (active) =>
+                        _overviewPresentationActive.value = active,
+                    onProgressChanged: (progress) =>
+                        _overviewProgress.value = progress,
+                  ),
+                  // Above recents: a card leaving recents for home keeps
+                  // flying over the cards that settle away.
+                  const AppFlightLayer(),
+                ],
+              ),
+            ),
           ),
-          child: Stack(
-            key: _wallpaperGlass.frame,
-            fit: StackFit.expand,
-            children: [
-              _MobileSceneWallpaper(
-                overviewPresentationActive: _overviewPresentationActive,
-                onPainted: _wallpaperGlass.painted,
-              ),
-              RepaintBoundary(
-                child: MobileLauncherLayer(
-                  contentOpacity: _homeContentOpacity,
-                  overviewPresentationActive: _overviewPresentationActive,
-                ),
-              ),
-              const MobilePrimaryWindowLayer(),
-              MobileAppDeckLayer(
-                backdrop: _wallpaperGlass,
-                onPresentationChanged: (active) =>
-                    _overviewPresentationActive.value = active,
-                onProgressChanged: (progress) =>
-                    _overviewProgress.value = progress,
-              ),
-              // Above recents: a card leaving recents for home keeps
-              // flying over the cards that settle away.
-              const AppFlightLayer(),
-            ],
-          ),
+          const _MobilePopupSurfaceLayer(),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobilePopupSurfaceLayer extends ConsumerWidget {
+  const _MobilePopupSurfaceLayer();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final popupState = ref.watch(
+      referenceShellProvider.select(
+        (state) => (
+          popups: state.positionedPopupSurfaces,
+          hidden:
+              state.lockLayerVisible ||
+              state.overviewVisible ||
+              state.quickSettingsEngaged ||
+              state.launchTransitionActive,
+          edgePanelActive:
+              state.edgePanelVisible || state.edgePanelDragProgress > 0.0,
+          edgePanelProgress: state.edgePanelDragProgress,
+          shortcuts: state.oskShortcuts,
+          popupSnapshot: state.positionedPopupSurfaces.isEmpty
+              ? 0
+              : state.windowSnapshotSequence,
         ),
       ),
+    );
+    if (popupState.hidden || popupState.popups.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewSize = constraints.biggest;
+        final bottomLimit = popupState.edgePanelActive
+            ? ReferenceShellMetrics.edgePanelRect(
+                viewSize,
+                popupState.edgePanelProgress,
+                shortcuts: popupState.shortcuts,
+              ).top
+            : viewSize.height;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final popup in popupState.popups)
+              if (ReferenceShellMetrics.popupSurfaceRect(
+                    popup.geometry,
+                    viewSize,
+                    bottomLimit: bottomLimit,
+                  )
+                  case final rect?)
+                Positioned.fromRect(
+                  key: ValueKey<String>(
+                    'mobile-popup-surface-${popup.objectId}',
+                  ),
+                  rect: rect,
+                  child: IgnorePointer(
+                    child: WindowSurfaceTree(window: popup, includePopups: true),
+                  ),
+                ),
+          ],
+        );
+      },
     );
   }
 }
